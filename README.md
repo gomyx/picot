@@ -1,105 +1,115 @@
-# picot
+# hovuf
+@reboot and other macros are not portable across schedulers. Time zones must be explicit or the host clock decides.
 
-picot is a TypeScript utility that inspects DNS records for zone sort issues and returns a precise exit code.
+Daylight-saving transitions can skip or repeat a scheduled hour.
 
-picot - zone sort for DNS records, in TypeScript
+## Docs
+
+- [Usage guide](./USAGE.md)
+- [Design notes](./DESIGN.md)
+
+## Why
+
+Please include the exact input that misbehaves; edge cases are the whole point of this tool. Need range step for cron schedules without pulling in a framework? Range step checks for cron schedules (typescript, single file, no dependencies)
+
+## Install
 
 
-## Documentation
-
-- [Usage guide](./USAGE.md): commands, flags and exit codes
-- [Design notes](./DESIGN.md): scope and the decisions behind the output format
-- [FAQ](./FAQ.md): common questions about zone sort
-- [Changelog](./CHANGELOG.md): what changed in each release
-- [Examples](./EXAMPLES.md): sample inputs and the reports they produce
-- [Releases](https://github.com/gomyx/picot/releases) and [wiki](https://github.com/gomyx/picot/wiki)
-
-## Motivation
-
-Background. Wildcard records do not match names that exist with other types. On top of that, a CNAME cannot coexist with other records at the same name.
-
-## Getting it
 
 ```sh
-npm install github:gomyx/picot
+npm install github:fehoz/hovuf
 ```
 
-Single file, standard library only. Works on Node 20 or newer.
 
-## Running it
+
+The parser never guesses silently; it reports ambiguity. Day-of-month and day-of-week are OR-ed in classic cron, not AND-ed.
+
+## Usage
+
+
 
 ```sh
-npx picot sample.dns
+npx hovuf input.cron
 ```
 
-From code:
+
+
+Or from code:
+
+
 
 ```ts
 import { run } from "./index";
 
-process.exitCode = run(["--format ndjson", "sample.dns"]);
+const status = run(["--fix", "data.cron"]);
+console.log(status);
 ```
 
-Exit codes: 0 clean, 1 findings, 2 unreadable input.
 
-## Flags
 
-| Option | Effect |
+Two details cause most bugs here.
+
+## Options
+
+| Flag | What it does |
 |---|---|
-| `--limit N` | inspect at most N records |
-| `--write` | save a repaired copy as <input>.fixed |
-| `--format ndjson` | one JSON object per finding |
-| `--fail-fast` | stop at the first finding |
+| `--strict` | fail on the first problem instead of collecting all of them |
+| `--max N` | stop after N expressions |
+| `--fix` | write a corrected copy next to the input |
+| `--report json` | print findings as one JSON object per line |
 
-## What it catches
+## Edge cases it handles
 
-- Trailing dots make a name absolute; without one it may be completed with a search domain.
-- SPF allows at most 10 DNS lookups during evaluation.
-- TXT records longer than 255 bytes are split into several strings.
+- Day-of-month and day-of-week are OR-ed in classic cron, not AND-ed.
+- @reboot and other macros are not portable across schedulers.
+- Some implementations accept seconds as a sixth field and others reject it.
+- Quiet hours spanning midnight need wrap-around logic.
 
-## Questions
+## FAQ
 
-**Will it modify my DNS records?**
-No. `--write` creates a separate file and leaves the original alone.
+**What about very large inputs?**
+It streams expressions where the format allows, so memory stays roughly flat.
 
-**Does it work in pipelines?**
-That is the main use. Check the exit code, or parse the ndjson.
+**Why not use a bigger library?**
+Use one if you already depend on it. This is for scripts and CI jobs where a single file is easier to audit.
 
-**Why one file?**
-So it can be vendored into a repo and reviewed in a few minutes.
+**Does it change my cron schedules?**
+Only with `--fix`, and then it writes a new file; the input is never modified in place.
 
 
-## Known gaps
+## Limitations
 
-Malformed records are flagged, not repaired.
+Findings are sorted so output is stable.
 
-## Helping out
+## Contributing
 
-Patches with a fixture are easy to merge.
+Exit status is 0 when every expression passes, 1 when something needs attention, 2 on bad input.
 
-## Notes on DNS records
+## Background
 
-Wildcard records do not match names that exist with other types. A CNAME cannot coexist with other records at the same name. Trailing dots make a name absolute; without one it may be completed with a search domain. SPF allows at most 10 DNS lookups during evaluation. TXT records longer than 255 bytes are split into several strings. TTLs are cached by resolvers, so lowering one takes effect only after the old TTL.
+Locale-specific formats are detected but not converted. Quiet hours spanning midnight need wrap-around logic. hovuf does that one job in plain TypeScript. Some implementations accept seconds as a sixth field and others reject it. Add a fixture and an expected report for every bug you fix. No runtime dependencies.
 
-## Sample output
+## Example report
+
+
 
 ```
-picot [repair] record #1: wildcard records do not match names that exist with other ty
-picot [repair] record #2: a CNAME cannot coexist with other records at the same name
-picot [repair] record #3: trailing dots make a name absolute; without one it may be co
-picot [pass] record #4: SPF allows at most 10 DNS lookups during evaluation
-picot [repair] record #5: TXT records longer than 255 bytes are split into several str
-picot [pass] record #6: TTLs are cached by resolvers, so lowering one takes effect o
+hovuf: expression 1: fix - daylight-saving transitions can skip or repeat a scheduled h
+hovuf: expression 2: fix - time zones must be explicit or the host clock decides
+hovuf: expression 3: fix - day-of-month and day-of-week are OR-ed in classic cron, not 
+hovuf: expression 4: ok - @reboot and other macros are not portable across schedulers
 ```
 
-## Tests
 
-Each rule has a fixture under tests/ and an expected report; the runner diffs them exactly. A fixed bug gets a new fixture.
 
-## Choices made
+## Testing
 
-Ambiguity is reported, never guessed. Flags only, no config file. Findings go to stdout, diagnostics to stderr.
+First, daylight-saving transitions can skip or repeat a scheduled hour. The test suite feeds each edge case above through the index.ts entry point and compares the report byte for byte with a stored expectation.
 
-## History
+## Design choices
 
-- v0.1.0: initial tagged release.
+Tested with Node 20+. Second, time zones must be explicit or the host clock decides. There is no configuration file, only flags.
+
+## Changelog
+
+- 0.1.0: first release.
